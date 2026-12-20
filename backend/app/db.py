@@ -140,6 +140,9 @@ class Database:
     def meta_set(self, key: str, value: str) -> None:
         self._exec("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, value))
 
+    def meta_delete(self, key: str) -> None:
+        self._exec("DELETE FROM meta WHERE key = ?", (key,))
+
     # ---- batches -----------------------------------------------------------
     def create_batch(self, fields: dict) -> int:
         fields = {"created_at": self.now_iso(), "status": "running", **fields}

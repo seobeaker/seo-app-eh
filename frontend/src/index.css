@@ -263,3 +263,27 @@ tr.err td{color:var(--fg-2)}
 .warnline{color:var(--warn)}
 .fielderr.on{display:block}
 .estnote{font-size:12px;color:var(--fg-3)}
+/* Settings page (same as the other Search Lab apps) */
+.settings{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+.pad{padding:24px 26px}
+.pad h3{margin:0;font-size:17px;font-weight:600}
+.ico{width:40px;height:40px;border-radius:10px;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;margin-bottom:10px}
+.stackf{display:flex;flex-direction:column;gap:16px;margin-top:28px}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.f label{font-size:13px;font-weight:500;color:var(--fg-2)}
+.pw{position:relative}
+.pw .in{padding-right:64px}
+.pw button{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--blue);font-size:13px;font-weight:500;cursor:pointer;padding:6px}
+.note{display:flex;gap:10px;padding:12px 14px;border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--fg-2)}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.list{display:flex;flex-direction:column;gap:14px;margin:16px 0 0;padding:0;list-style:none;font-size:14px;color:var(--fg-2)}
+.list li{display:flex;gap:10px}
+.list li b{color:var(--fg);font-weight:500}
+.alert{display:flex;gap:10px;align-items:flex-start;padding:12px 16px;border-radius:12px;font-size:14px}
+.alert.err{background:var(--bad-soft);color:var(--fg)}.alert.err svg{color:var(--bad)}
+.alert.ok{background:var(--good-soft);color:var(--fg)}.alert.ok svg{color:var(--good)}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 26px;border:0;border-radius:999px;background:var(--orange);color:#fff;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 6px 16px rgba(255,107,74,.28);white-space:nowrap}
+.pill[disabled]{opacity:.6;cursor:not-allowed}
+.spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+.notice a{color:var(--blue)}
+@media (max-width:1000px){.settings{grid-template-columns:minmax(0,1fr)}}

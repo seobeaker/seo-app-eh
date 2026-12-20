@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import HistoryPage from "./components/HistoryPage";
-import { Bars, Flask, History, Moon } from "./components/Icons";
+import { Bars, Flask, Gear, History, Moon } from "./components/Icons";
 import RunPage from "./components/RunPage";
-import type { Health, Market } from "./types";
+import SettingsPage from "./components/SettingsPage";
+import type { CredStatus, Health, Market } from "./types";
 
-type Route = { view: "run"; id: number | null } | { view: "history" };
+type Route = { view: "run"; id: number | null } | { view: "history" } | { view: "settings" };
 
 function parseHash(): Route {
   const h = window.location.hash.slice(1);
   if (h === "history") return { view: "history" };
+  if (h === "settings") return { view: "settings" };
   const m = h.match(/^run\/(\d+)$/);
   return { view: "run", id: m ? Number(m[1]) : null };
 }
@@ -27,6 +29,7 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [markets, setMarkets] = useState<Market[] | null>(null);
   const [marketsError, setMarketsError] = useState("");
+  const [creds, setCreds] = useState<CredStatus | null>(null);
   const [route, setRoute] = useState<Route>(parseHash);
   const [lastId, setLastId] = useState<number | null>(null);
 
@@ -36,10 +39,13 @@ export default function App() {
     try { localStorage.setItem("sl-theme", theme); } catch { /* ignore */ }
   }, [theme]);
 
-  useEffect(() => {
+  const load = () => {
     api.health().then(setHealth).catch(() => setHealth(null));
+    api.settings().then(setCreds).catch(() => setCreds(null));
+    setMarketsError("");
     api.markets().then(setMarkets).catch((e) => setMarketsError((e as Error).message));
-  }, []);
+  };
+  useEffect(load, []);
 
   useEffect(() => {
     const on = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
@@ -55,6 +61,7 @@ export default function App() {
         <div className="logo" title="Search Lab"><Flask /></div>
         <a href={lastId != null ? `#run/${lastId}` : "#run"} className={route.view === "run" ? "on" : ""} data-tip="URL rankings" aria-label="URL rankings"><Bars /></a>
         <a href="#history" className={route.view === "history" ? "on" : ""} data-tip="Past checks" aria-label="Past checks"><History /></a>
+        <a href="#settings" className={route.view === "settings" ? "on" : ""} data-tip="DataForSEO settings" aria-label="DataForSEO settings"><Gear /></a>
         <div className="spacer" />
         <div className="avatar">D</div>
       </nav>
@@ -67,9 +74,9 @@ export default function App() {
             <button className="iconbtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} title="Switch light / dark" aria-label="Switch light or dark theme"><Moon /></button>
           </div>
         </header>
-        {route.view === "history"
-          ? <HistoryPage />
-          : <RunPage health={health} markets={markets} marketsError={marketsError} openId={route.id} />}
+        {route.view === "history" && <HistoryPage />}
+        {route.view === "settings" && <SettingsPage creds={creds} onChange={(c) => { setCreds(c); if (c.password_set && !markets) load(); else api.health().then(setHealth).catch(() => undefined); }} />}
+        {route.view === "run" && <RunPage health={health} markets={markets} marketsError={marketsError} openId={route.id} />}
       </div>
     </>
   );

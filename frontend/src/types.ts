@@ -132,3 +132,5 @@ export interface BatchListRow {
   first_host: string | null;
   cost: number;
 }
+
+export interface CredStatus { login: string; password_set: boolean; source: "app" | "env" | "none"; mock: boolean }

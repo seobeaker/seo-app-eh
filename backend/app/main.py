@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .batch import BatchRunner, estimate
 from .config import Settings, get_settings
 from .dataforseo import DataForSEOClient, DataForSEOError
+from .creds import CredentialsIn, CredentialStore, TestIn, test_connection
 from .db import Database
 from .markets import Markets
 from .urls import prepare
@@ -47,8 +48,10 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         db = Database(settings.database_path)
-        c = client or DataForSEOClient(settings, db)
+        creds = CredentialStore(settings, db)
+        c = client or DataForSEOClient(settings, db, get_auth=creds.auth)
         c.db = db
+        app.state.creds = creds
         app.state.db = db
         app.state.client = c
         app.state.markets = Markets(db, c)
@@ -75,11 +78,11 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         return request.app.state.runner
 
     @app.get("/api/health")
-    async def health():
+    async def health(request: Request):
         return {
             "ok": True,
             "mock": settings.dataforseo_mock,
-            "credentials_set": bool(settings.dataforseo_login and settings.dataforseo_password),
+            "credentials_set": request.app.state.creds.status()["password_set"],
             "default_country_iso": settings.default_country_iso,
             "default_language_code": settings.default_language_code,
             "max_urls": settings.max_urls_per_batch,
@@ -100,6 +103,28 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         return {"spent_today_usd": round(db.spend_today(), 4), "spent_total_usd": round(db.spend_total(), 4),
                 "cap_usd": settings.daily_spend_cap_usd}
 
+    # ---- settings (DataForSEO login) -----------------------------------------
+    @app.get("/api/settings")
+    async def get_creds(request: Request):
+        return request.app.state.creds.status()
+
+    @app.put("/api/settings")
+    async def save_creds(body: CredentialsIn, request: Request):
+        creds: CredentialStore = request.app.state.creds
+        if not body.password and creds.status()["source"] != "app":
+            raise HTTPException(400, "Enter your API password.")
+        creds.save(body.login, body.password or None)
+        return creds.status()
+
+    @app.delete("/api/settings")
+    async def clear_creds(request: Request):
+        request.app.state.creds.clear()
+        return request.app.state.creds.status()
+
+    @app.post("/api/settings/test")
+    async def test_creds(body: TestIn, request: Request):
+        return await test_connection(request.app.state.client, request.app.state.creds, body)
+
     @app.get("/api/markets")
     async def markets(request: Request, refresh: bool = False):
         return await request.app.state.markets.list(force=refresh)
@@ -112,6 +137,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
 
     @app.post("/api/batches")
     async def start_batch(body: BatchRequest, request: Request):
+        if not settings.dataforseo_mock and not all(request.app.state.creds.auth()):
+            raise HTTPException(400, "Add your DataForSEO API login and password in Settings (gear icon on the left) first.")
         try:
             entries, dupes = prepare(body.urls, settings.max_urls_per_batch)
         except ValueError as e:

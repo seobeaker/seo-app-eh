@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -33,16 +33,20 @@ class SpendCapExceeded(DataForSEOError):
         super().__init__(message, status=402)
 
 
+Auth = tuple[str, str]
+
+
 class DataForSEOClient:
-    def __init__(self, settings: Settings, db: Database, http: httpx.AsyncClient | None = None):
+    """`get_auth` returns the (login, password) to use, so a change on the Settings page applies at once."""
+
+    def __init__(self, settings: Settings, db: Database, get_auth: Callable[[], Auth] | None = None,
+                 http: httpx.AsyncClient | None = None):
         self.s = settings
         self.db = db
         self.mock = settings.dataforseo_mock
-        if not self.mock and not (settings.dataforseo_login and settings.dataforseo_password):
-            log.warning("DATAFORSEO_LOGIN/PASSWORD not set; API calls will fail. Set DATAFORSEO_MOCK=true to try the UI.")
+        self.get_auth = get_auth or (lambda: (settings.dataforseo_login, settings.dataforseo_password))
         self._http = http or httpx.AsyncClient(
             base_url=settings.dataforseo_base_url,
-            auth=(settings.dataforseo_login, settings.dataforseo_password),
             timeout=httpx.Timeout(120.0, connect=15.0),
             headers={"Content-Type": "application/json"},
         )
@@ -59,22 +63,25 @@ class DataForSEOClient:
                 f"${estimate:.4f}, cap is ${cap:.2f}. Raise DAILY_SPEND_CAP_USD in .env or wait until tomorrow (UTC)."
             )
 
-    async def _request(self, method: str, endpoint: str, body: Any | None) -> dict:
+    async def _request(self, method: str, endpoint: str, body: Any | None, auth: Auth) -> dict:
         if self.mock:
             if self.s.mock_delay_s > 0:  # so the progress view can be seen working
                 await asyncio.sleep(self.s.mock_delay_s * (3 if endpoint.startswith("serp/") else 1))
             return mock.respond(endpoint, body)
+        if not (auth[0] and auth[1]):
+            raise DataForSEOError("No DataForSEO login saved yet. Add your API login and password in Settings "
+                                  "(gear icon on the left).", 400, task_code=40100)
         last_exc: Exception | None = None
         for attempt in range(4):
             try:
                 if method == "GET":
-                    r = await self._http.get(f"/{endpoint}")
+                    r = await self._http.get(f"/{endpoint}", auth=auth)
                 else:
-                    r = await self._http.post(f"/{endpoint}", json=body)
+                    r = await self._http.post(f"/{endpoint}", json=body, auth=auth)
                 if r.status_code in (429, 500, 502, 503, 504):
                     raise httpx.HTTPStatusError("retryable", request=r.request, response=r)
                 if r.status_code == 401:
-                    raise DataForSEOError("DataForSEO rejected the credentials (401). Check DATAFORSEO_LOGIN/PASSWORD in .env.", 401)
+                    raise DataForSEOError("DataForSEO rejected the login (401). Check the API login and API password in Settings.", 401)
                 if r.status_code >= 400:
                     try:  # DataForSEO usually explains the problem in its normal JSON envelope
                         data = r.json()
@@ -98,6 +105,7 @@ class DataForSEOClient:
         estimate: float = 0.0,
         ttl_days: int | None = None,
         refresh: bool = False,
+        auth: Auth | None = None,
     ) -> dict:
         """Call an endpoint with a single task. Returns {"result": [...], "cost", "cached", "fetched_at"}.
 
@@ -114,7 +122,7 @@ class DataForSEOClient:
         if estimate > 0:
             self.check_budget(estimate)
 
-        data = await self._request(method, endpoint, body)
+        data = await self._request(method, endpoint, body, auth or self.get_auth())
         cost = float(data.get("cost") or 0)
         self.db.log_call(endpoint, cost)
 

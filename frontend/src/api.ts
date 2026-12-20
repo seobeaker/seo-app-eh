@@ -1,4 +1,4 @@
-import type { Batch, BatchListRow, Health, Keyword, Market, Rule } from "./types";
+import type { Batch, BatchListRow, CredStatus, Health, Keyword, Market, Rule } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response;
@@ -31,5 +31,12 @@ export const api = {
   patch: (id: number, body: { label?: string; pinned?: boolean }) =>
     req<{ ok: boolean }>(`/api/batches/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   remove: (id: number) => req<{ ok: boolean }>(`/api/batches/${id}`, { method: "DELETE" }),
+  settings: () => req<CredStatus>("/api/settings"),
+  saveSettings: (login: string, password: string) =>
+    req<CredStatus>("/api/settings", { method: "PUT", body: JSON.stringify({ login, password }) }),
+  clearSettings: () => req<CredStatus>("/api/settings", { method: "DELETE" }),
+  testSettings: (login: string, password: string) =>
+    req<{ ok: boolean; login: string; balance_usd: number | null; mock: boolean }>("/api/settings/test",
+      { method: "POST", body: JSON.stringify({ login, password }) }),
   allKeywordsCsvUrl: (id: number) => `/api/batches/${id}/keywords.csv`,
 };
