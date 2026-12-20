@@ -12,7 +12,7 @@ search volume and how many keywords the page ranks for, with the other keywords 
 ## How it works
 
 1. **Paste or upload URLs.** One per line, or a CSV / TXT (the first column that looks like URLs is used). Lines are
-   cleaned and de-duplicated (`http`/`https`, `www.` and a trailing slash don't count as different pages). Up to 200
+   cleaned and de-duplicated (`http`/`https`, `www.` and a trailing slash don't count as different pages). Up to 500
    per batch. Lines that aren't URLs are listed as **Invalid URL** and cost nothing.
 2. **Labs Ranked Keywords**, one lookup per URL (`dataforseo_labs/google/ranked_keywords/live`) for the chosen market
    and language. This returns the keywords the page actually ranks for in DataForSEO's database (organic results,
@@ -27,14 +27,21 @@ URLs with no keywords, invalid URLs and API errors are shown per row and don't s
 every URL (bad credentials, no balance, spend cap) stop the rest of the batch and say why.
 
 **Cost.** The estimate shows before you run ("up to", as live checks are skipped for URLs without keywords). The
-whole batch must fit under `DAILY_SPEND_CAP_USD` before it starts. Labs answers are cached for `CACHE_TTL_DAYS`, so
+whole batch must fit under the daily spending limit before it starts; set the limit in Settings (default $2, or
+`DAILY_SPEND_CAP_USD`). A 500-URL batch is estimated at up to about $15, or $25 with live checks. Labs answers are cached for `CACHE_TTL_DAYS`, so
 re-checking the same URLs in the same market is free; live checks are always fresh. The real cost (read from each
 API answer) shows with the results and in Past checks.
 
-**Running.** Up to `LABS_CONCURRENCY` Labs lookups (6) and `SERP_CONCURRENCY` live searches (3) run at once. Rows fill
-in as they finish; a run can be cancelled, and carries on if you leave the page.
+**Running.** Up to `LABS_CONCURRENCY` Labs lookups (8) and `SERP_CONCURRENCY` live searches (5) run at once; rate
+limits and server errors are retried with backoff. Rows fill in as they finish (the page only fetches rows that
+changed), and results show 50 per page. A run can be cancelled, and carries on if you leave the page. 500 URLs
+usually take a few minutes, longer with live checks.
 
-**Export.** *Export CSV* gives one row per URL (url, market, language, top keyword, rule, Labs position, live rank,
+**Resume.** Progress is saved every few seconds. If a run is cancelled, stops on an error (for example the account
+runs out of credit) or is cut off because the app stopped, every finished URL is kept, and **Resume** runs only the
+URLs and live checks that didn't finish, in the same entry. Finished URLs aren't called or paid for again.
+
+**Export.** *Export CSV* gives one row per URL (every row, not just the page on screen: url, market, language, top keyword, rule, Labs position, live rank,
 change, volume, est. traffic, ranked keywords, Labs snapshot month, status, note). *All keywords CSV* gives one row per
 URL and keyword, every keyword fetched.
 

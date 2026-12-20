@@ -2,26 +2,35 @@ import { Fragment, useMemo, useState } from "react";
 import { api } from "../api";
 import { csvName, download, featureLabel, fmtDateTime, fmtMonth, fmtNum, fmtTraffic, fmtUsd, pathOf, posClass, summarise, summaryCsv } from "../lib/lib";
 import type { Batch, Keyword, LiveResult, Row } from "../types";
-import { Alert, Chevron, Download, Info, Link } from "./Icons";
+import { Alert, Chevron, Download, Info, Link, Play } from "./Icons";
 
 type Filter = "all" | "has" | "none" | "problems";
 const RULE_SORT = { volume: "volume", position: "best position", traffic: "est. traffic" } as const;
 
-export default function Results({ batch }: { batch: Batch }) {
+const PAGE = 50;
+
+export default function Results({ batch, onResume }: { batch: Batch; onResume: () => void }) {
   const p = batch.params!;
   const s = useMemo(() => summarise(batch.rows), [batch.rows]);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilterRaw] = useState<Filter>("all");
+  const [page, setPage] = useState(0);
+  const setFilter = (f: Filter) => { setFilterRaw(f); setPage(0); };
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [showLive, setShowLive] = useState(true);
   const [copied, setCopied] = useState(false);
   const running = batch.status === "running";
   const liveCol = p.live && showLive;
-  const problems = s.errors + s.invalid + s.skipped;
+  const problems = s.errors + s.invalid + s.skipped + (running ? 0 : s.pending);
   const cachedCount = batch.rows.filter((r) => r.cached).length;
 
   const rows = batch.rows.filter((r) =>
     filter === "all" ? true : filter === "has" ? r.status === "ok" : filter === "none" ? r.status === "no_keywords"
-      : ["error", "invalid", "skipped"].includes(r.status));
+      : ["error", "invalid", "skipped"].includes(r.status) || (!running && r.status === "pending"));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const pg = Math.min(page, pages - 1);
+  const shown = rows.slice(pg * PAGE, pg * PAGE + PAGE);
+  const left = batch.resumable;
+  const canResume = !running && !!left && (left.labs > 0 || left.live > 0);
   const toggle = (i: number) => setOpen((o) => { const n = new Set(o); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const cols = liveCol ? 7 : 6;
   const firstNone = batch.rows.find((r) => r.status === "no_keywords");
@@ -32,8 +41,16 @@ export default function Results({ batch }: { batch: Batch }) {
 
   return (
     <>
-      {batch.stop_reason && !running && (
+      {batch.stop_reason && !running && !canResume && (
         <div className="notice w" style={{ margin: 0 }}><Alert /><div><b>{batch.status === "cancelled" ? "Cancelled." : "Stopped early."}</b> {batch.stop_reason}</div></div>
+      )}
+      {canResume && left && (
+        <div className="notice w" style={{ margin: 0 }}><Alert /><div>
+          <b>{left.labs > 0 ? `${left.labs} URL${left.labs === 1 ? "" : "s"} didn't finish` : `${left.live} live check${left.live === 1 ? "" : "s"} didn't finish`}
+            {left.labs > 0 && left.live > 0 ? `, and ${left.live} live check${left.live === 1 ? "" : "s"}` : ""}.</b>{" "}
+          {batch.stop_reason ?? "Some lookups failed."} Resume runs only those, in this same check, for up to {fmtUsd(left.estimate_usd)}. Finished URLs aren't paid for again.
+          <div className="acts"><button className="btn" style={{ height: 40 }} onClick={onResume}><Play />Resume {left.labs || left.live} unfinished</button></div>
+        </div></div>
       )}
       {!running && <section className="card">
         <div className="tiles4">
@@ -87,9 +104,9 @@ export default function Results({ batch }: { batch: Batch }) {
               <th className="num">Monthly volume</th><th className="num">Ranked keywords</th></tr></thead>
             <tbody>
               {rows.length === 0 && <tr><td colSpan={cols} className="hempty">No URLs in this view.</td></tr>}
-              {rows.map((r) => (
+              {shown.map((r) => (
                 <Fragment key={r.i}>
-                  <ResultRow r={r} live={liveCol} open={open.has(r.i)} onToggle={() => toggle(r.i)} depth={p.serp_depth} />
+                  <ResultRow r={r} live={liveCol} open={open.has(r.i)} onToggle={() => toggle(r.i)} depth={p.serp_depth} running={running} />
                   {open.has(r.i) && r.status === "ok" && (
                     <tr className="detail"><td colSpan={cols}><Detail batch={batch} r={r} /></td></tr>
                   )}
@@ -98,6 +115,18 @@ export default function Results({ batch }: { batch: Batch }) {
             </tbody>
           </table>
         </div>
+        {pages > 1 && (
+          <div className="pager">
+            <span className="mini">{pg * PAGE + 1}–{Math.min(rows.length, (pg + 1) * PAGE)} of {rows.length}</span>
+            <button className="ghost" disabled={pg === 0} onClick={() => setPage(pg - 1)}>Previous</button>
+            {Array.from({ length: pages }, (_, n) => n).filter((n) => pages <= 7 || Math.abs(n - pg) <= 2 || n === 0 || n === pages - 1).map((n, k, arr) => (
+              <Fragment key={n}>{k > 0 && n - arr[k - 1] > 1 && <span className="mini">…</span>}
+                <button className={`ghost pg${n === pg ? " on" : ""}`} onClick={() => setPage(n)} aria-current={n === pg ? "page" : undefined}>{n + 1}</button></Fragment>
+            ))}
+            <button className="ghost" disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)}>Next</button>
+            <span className="mini">Export CSV always includes every row.</span>
+          </div>
+        )}
         <p className="hint">Labs position comes from DataForSEO's keyword database and can be a few weeks old. Live rank is a fresh
           Google search for the top keyword only, run when “Verify live rank” is on. Change is Labs position minus live rank, so ▲ means the page is higher today.</p>
         </div>
@@ -114,9 +143,9 @@ function UrlCell({ r }: { r: Row }) {
   );
 }
 
-function LiveCell({ l, depth }: { l: LiveResult | null; depth: number }) {
+function LiveCell({ l, depth, running }: { l: LiveResult | null; depth: number; running: boolean }) {
   if (!l) return <td className="num" />;
-  if (l.status === "pending") return <td className="num"><span className="mini">Checking…</span></td>;
+  if (l.status === "pending") return <td className="num"><span className="mini">{running ? "Checking…" : "Not checked"}</span></td>;
   if (l.status === "skipped") return <td className="num"><span className="mini" title={l.reason}>Skipped</span></td>;
   if (l.status === "error") return <td className="num"><span className="tag warn" title={l.error}>Failed</span></td>;
   if (l.status === "not_found") {
@@ -129,7 +158,7 @@ function LiveCell({ l, depth }: { l: LiveResult | null; depth: number }) {
   );
 }
 
-function ResultRow({ r, live, open, onToggle, depth }: { r: Row; live: boolean; open: boolean; onToggle: () => void; depth: number }) {
+function ResultRow({ r, live, open, onToggle, depth, running }: { r: Row; live: boolean; open: boolean; onToggle: () => void; depth: number; running: boolean }) {
   if (r.status === "ok" && r.top) {
     return (
       <tr className={open ? "open" : ""}>
@@ -137,14 +166,14 @@ function ResultRow({ r, live, open, onToggle, depth }: { r: Row; live: boolean; 
         <UrlCell r={r} />
         <td className="kw">{r.top.keyword}</td>
         <td className="num"><span className={`pos ${posClass(r.top.position)}`}>{r.top.position ?? "—"}</span></td>
-        {live && <LiveCell l={r.live} depth={depth} />}
+        {live && <LiveCell l={r.live} depth={depth} running={running} />}
         <td className="num">{fmtNum(r.top.volume)}</td>
         <td className="num">{fmtNum(r.ranked_count)}</td>
       </tr>
     );
   }
   const msg = {
-    pending: <div className="skel" style={{ width: "70%", marginTop: 4 }} />,
+    pending: running ? <div className="skel" style={{ width: "70%", marginTop: 4 }} /> : <><span className="tag">Not checked</span><small>The run stopped before this URL. Resume checks it.</small></>,
     no_keywords: <><span className="tag bad">No keywords found</span><small>Not in the Labs database for this market. The page may be new, not indexed, or ranking outside the top 100.</small></>,
     invalid: <><span className="tag bad">Invalid URL</span><small>{r.error}</small></>,
     error: <><span className="tag warn">Lookup failed</span><small>{r.error}</small></>,
@@ -152,12 +181,12 @@ function ResultRow({ r, live, open, onToggle, depth }: { r: Row; live: boolean; 
     ok: null,
   }[r.status];
   return (
-    <tr className={r.status === "pending" ? "" : "none"}>
+    <tr className={r.status === "pending" && running ? "" : "none"}>
       <td />
       <UrlCell r={r} />
       <td>{msg}</td>
       <td className="num">—</td>
-      {live && <LiveCell l={r.live} depth={depth} />}
+      {live && <LiveCell l={r.live} depth={depth} running={running} />}
       <td className="num">—</td>
       <td className="num">{r.status === "no_keywords" ? "0" : "—"}</td>
     </tr>

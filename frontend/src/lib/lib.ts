@@ -112,13 +112,13 @@ export function estimate(urls: number, live: boolean, h: Pick<Health, "prices"> 
 // ---- results ---------------------------------------------------------------------
 
 export interface Summary {
-  checked: number; withKeywords: number; none: number; errors: number; invalid: number; skipped: number;
+  checked: number; withKeywords: number; none: number; errors: number; invalid: number; skipped: number; pending: number;
   top10: number; liveRun: number; liveMoved: number; liveFound: number; liveNotFound: number;
   biggestDrop: { row: Row; by: number } | null; biggestGain: { row: Row; by: number } | null; snapshot: string | null;
 }
 
 export function summarise(rows: Row[]): Summary {
-  const s: Summary = { checked: 0, withKeywords: 0, none: 0, errors: 0, invalid: 0, skipped: 0, top10: 0, liveRun: 0,
+  const s: Summary = { checked: 0, withKeywords: 0, none: 0, errors: 0, invalid: 0, skipped: 0, pending: 0, top10: 0, liveRun: 0,
     liveMoved: 0, liveFound: 0, liveNotFound: 0, biggestDrop: null, biggestGain: null, snapshot: null };
   for (const r of rows) {
     if (r.status === "invalid") { s.invalid++; continue; }
@@ -127,6 +127,7 @@ export function summarise(rows: Row[]): Summary {
     else if (r.status === "no_keywords") s.none++;
     else if (r.status === "error") s.errors++;
     else if (r.status === "skipped") s.skipped++;
+    else if (r.status === "pending") s.pending++;
     if (r.top?.position != null && r.top.position <= 10) s.top10++;
     if (r.snapshot && r.snapshot > (s.snapshot ?? "")) s.snapshot = r.snapshot;
     const l = r.live;
@@ -146,7 +147,7 @@ export function summarise(rows: Row[]): Summary {
 }
 
 const STATUS_CSV: Record<string, string> = { ok: "ok", no_keywords: "no_keywords", invalid: "invalid_url", error: "error",
-  skipped: "skipped", pending: "pending" };
+  skipped: "not_checked", pending: "not_checked" };
 
 function csvCell(v: unknown): string {
   const s = v == null ? "" : String(v);
@@ -185,4 +186,12 @@ export function download(name: string, text: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Merge an incremental poll (only the rows that changed) into the batch on screen. */
+export function mergeBatch(prev: Batch | null, next: Batch): Batch {
+  if (!next.partial || !prev || prev.id !== next.id) return next;
+  const rows = prev.rows.slice();
+  for (const r of next.rows) rows[r.i] = r;
+  return { ...next, rows, partial: false };
 }

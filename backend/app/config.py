@@ -30,12 +30,12 @@ class Settings(BaseSettings):
     daily_spend_cap_usd: float = 2.0
 
     # Batches
-    max_urls_per_batch: int = 200
+    max_urls_per_batch: int = 500
     # Keywords fetched per URL (Labs returns them sorted by volume). Max 1000. More = slightly higher cost.
     ranked_keywords_limit: int = 200
     # Requests in flight at once. Labs allows ~30 simultaneous; the live SERP API is slower, keep it lower.
-    labs_concurrency: int = 6
-    serp_concurrency: int = 3
+    labs_concurrency: int = 8
+    serp_concurrency: int = 5
     # How deep the live check looks (results). 100 = top 100.
     serp_depth: int = 100
     serp_device: str = "desktop"

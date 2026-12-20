@@ -13,6 +13,7 @@ export interface Health {
   serp_concurrency: number;
   cache_ttl_days: number;
   daily_cap_usd: number;
+  spent_today_usd: number;
   prices: { labs_each_usd: number; live_each_usd: number };
 }
 
@@ -61,6 +62,7 @@ export interface Row {
   snapshot?: string | null;
   cached?: boolean;
   live: LiveResult | null;
+  v?: number;
 }
 
 export interface Estimate {
@@ -112,6 +114,10 @@ export interface Batch {
   label?: string;
   pinned?: boolean;
   finished_at?: string | null;
+  version?: number;
+  partial?: boolean;
+  runs?: number;
+  resumable?: { labs: number; live: number; estimate_usd: number };
 }
 
 export interface BatchListRow {

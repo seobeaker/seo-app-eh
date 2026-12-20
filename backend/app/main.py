@@ -37,6 +37,10 @@ class EstimateRequest(BaseModel):
     live: bool = False
 
 
+class CapIn(BaseModel):
+    daily_cap_usd: float = Field(ge=0, le=10000)
+
+
 class BatchPatch(BaseModel):
     label: str | None = Field(default=None, max_length=120)
     pinned: bool | None = None
@@ -92,7 +96,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
             "labs_concurrency": settings.labs_concurrency,
             "serp_concurrency": settings.serp_concurrency,
             "cache_ttl_days": settings.cache_ttl_days,
-            "daily_cap_usd": settings.daily_spend_cap_usd,
+            "daily_cap_usd": request.app.state.client.cap(),
+            "spent_today_usd": round(request.app.state.db.spend_today(), 4),
             "prices": {"labs_each_usd": estimate(settings, 1, False)["labs_each_usd"],
                        "live_each_usd": estimate(settings, 1, True)["live_each_usd"]},
         }
@@ -101,7 +106,7 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def usage(request: Request):
         db: Database = request.app.state.db
         return {"spent_today_usd": round(db.spend_today(), 4), "spent_total_usd": round(db.spend_total(), 4),
-                "cap_usd": settings.daily_spend_cap_usd}
+                "cap_usd": request.app.state.client.cap()}
 
     # ---- settings (DataForSEO login) -----------------------------------------
     @app.get("/api/settings")
@@ -121,6 +126,12 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         request.app.state.creds.clear()
         return request.app.state.creds.status()
 
+    @app.put("/api/settings/cap")
+    async def save_cap(body: CapIn, request: Request):
+        request.app.state.db.meta_set("daily_cap_usd", repr(round(body.daily_cap_usd, 2)))
+        return {"daily_cap_usd": request.app.state.client.cap(),
+                "spent_today_usd": round(request.app.state.db.spend_today(), 4)}
+
     @app.post("/api/settings/test")
     async def test_creds(body: TestIn, request: Request):
         return await test_connection(request.app.state.client, request.app.state.creds, body)
@@ -133,7 +144,7 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
     async def estimate_cost(body: EstimateRequest, request: Request):
         db: Database = request.app.state.db
         return {**estimate(settings, body.urls, body.live), "spent_today_usd": round(db.spend_today(), 4),
-                "cap_usd": settings.daily_spend_cap_usd}
+                "cap_usd": request.app.state.client.cap()}
 
     @app.post("/api/batches")
     async def start_batch(body: BatchRequest, request: Request):
@@ -166,8 +177,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         return rows
 
     @app.get("/api/batches/{bid}")
-    async def get_batch(bid: int, request: Request):
-        res = runner(request).get(bid)
+    async def get_batch(bid: int, request: Request, since: int | None = None):
+        res = runner(request).get(bid, since=since)
         if res is None:
             raise HTTPException(404, "That check was not found. It may have been deleted.")
         return res
@@ -206,6 +217,23 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         if not runner(request).cancel(bid):
             raise HTTPException(409, "That check isn't running.")
         return {"ok": True}
+
+    @app.post("/api/batches/{bid}/resume")
+    async def resume_batch(bid: int, request: Request):
+        """Run only the URLs (and live checks) that didn't finish. Finished ones aren't called or paid for again."""
+        if not settings.dataforseo_mock and not all(request.app.state.creds.auth()):
+            raise HTTPException(400, "Add your DataForSEO API login and password in Settings (gear icon on the left) first.")
+        est = runner(request).resume_estimate(bid)
+        if est is None:
+            raise HTTPException(404, "That check was not found, or nothing was saved for it.")
+        if not est["labs"] and not est["live"]:
+            raise HTTPException(409, "Nothing left to run in this check.")
+        request.app.state.client.check_budget(est["estimate_usd"])
+        try:
+            job = runner(request).resume(bid)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+        return runner(request).get(job.id)
 
     @app.patch("/api/batches/{bid}")
     async def patch_batch(bid: int, body: BatchPatch, request: Request):

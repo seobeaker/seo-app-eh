@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { estimate, fmtUsd, inputStats, urlsFromFile } from "../lib/lib";
+import { estimate, fmtUsd, inputStats, mergeBatch, urlsFromFile } from "../lib/lib";
 import type { Batch, Health, Market, Rule } from "../types";
 import { Alert, Check, Play, Stop, Upload } from "./Icons";
 import Results from "./Results";
@@ -18,8 +18,8 @@ interface Prefs { location_code?: number; language_code?: string; rule?: Rule; l
 const loadPrefs = (): Prefs => { try { return JSON.parse(localStorage.getItem("url-rank-prefs") ?? "{}"); } catch { return {}; } };
 const savePrefs = (p: Prefs) => { try { localStorage.setItem("url-rank-prefs", JSON.stringify(p)); } catch { /* ignore */ } };
 
-export default function RunPage({ health, markets, marketsError, openId }:
-  { health: Health | null; markets: Market[] | null; marketsError: string; openId: number | null }) {
+export default function RunPage({ health, markets, marketsError, openId, onRefresh }:
+  { health: Health | null; markets: Market[] | null; marketsError: string; openId: number | null; onRefresh: () => void }) {
   const prefs = useRef(loadPrefs()).current;
   const [text, setText] = useState("");
   const [loc, setLoc] = useState<number | null>(prefs.location_code ?? null);
@@ -47,15 +47,20 @@ export default function RunPage({ health, markets, marketsError, openId }:
   useEffect(() => { savePrefs({ location_code: loc ?? undefined, language_code: lang, rule, live }); }, [loc, lang, rule, live]);
 
   // Open a saved or running batch; poll while it runs.
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     if (openId == null) { setBatch(null); return; }
     let stop = false;
     let timer = 0;
     let first = true;
+    let current: Batch | null = null;
     const tick = async () => {
       try {
-        const b = await api.batch(openId);
+        // After the first load, ask only for rows that changed (keeps 500-URL batches light).
+        const since = current && current.status === "running" && current.id === openId ? current.version : undefined;
+        const b = mergeBatch(current, await api.batch(openId, since));
         if (stop) return;
+        current = b;
         setBatch(b);
         setError("");
         if (first && b.params) {
@@ -63,21 +68,30 @@ export default function RunPage({ health, markets, marketsError, openId }:
           setText(b.rows.map((r) => r.input).join("\n"));
           setLoc(b.params.location_code); setLang(b.params.language_code); setRule(b.params.rule); setLive(b.params.live);
         }
-        if (b.status === "running") timer = window.setTimeout(tick, 900);
+        if (b.status === "running") timer = window.setTimeout(tick, b.rows.length > 200 ? 1500 : 900);
       } catch (e) {
         if (!stop) { setError((e as Error).message); timer = window.setTimeout(tick, 3000); }
       }
     };
     void tick();
     return () => { stop = true; window.clearTimeout(timer); };
-  }, [openId]);
+  }, [openId, reload]);
+
+  const resume = async () => {
+    if (!batch) return;
+    setError("");
+    try { await api.resume(batch.id); setReload((n) => n + 1); } catch (e) { setError((e as Error).message); }
+  };
 
   const stats = useMemo(() => inputStats(text), [text]);
   const market = markets?.find((m) => m.location_code === loc) ?? null;
-  const max = health?.max_urls ?? 200;
+  const max = health?.max_urls ?? 500;
   const tooMany = stats.urls > max;
   const est = estimate(stats.urls, live, health);
   const running = batch?.status === "running";
+  const capLeft = health && health.daily_cap_usd > 0 ? Math.max(0, health.daily_cap_usd - health.spent_today_usd) : null;
+  const overCap = !!est && capLeft != null && est.total > capLeft;
+  useEffect(() => { if (batch && batch.status !== "running") onRefresh(); }, [batch?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const readFile = async (f: File) => {
     if (f.size > 5_000_000) { setFileNote("That file is over 5 MB. Use a smaller list."); return; }
@@ -170,11 +184,14 @@ export default function RunPage({ health, markets, marketsError, openId }:
             {" "}· Labs lookups <b>{stats.urls}</b> · live checks <b>{live ? stats.urls : 0}</b>
             {health && health.cache_ttl_days > 0 && <span className="estnote"> · URLs checked in the last {health.cache_ttl_days} days reuse saved Labs data for free</span>}
           </span>
-          <button className="btn" disabled={!stats.urls || tooMany || !loc || starting || running} onClick={() => void start()}>
+          <button className="btn" disabled={!stats.urls || tooMany || !loc || starting || running || overCap} onClick={() => void start()}>
             <Play />{starting ? "Starting…" : `Check ${stats.urls || ""} URL${stats.urls === 1 ? "" : "s"}`}
           </button>
         </div>
         {error && <div className="notice w" style={{ marginTop: 14, marginBottom: 0 }}><Alert /><div><b>Couldn't run that.</b> {error}</div></div>}
+        {overCap && <div className="notice w" style={{ marginTop: 14, marginBottom: 0 }}><Alert /><div><b>This is more than your daily spending limit allows.</b> The estimate is up to {fmtUsd(est!.total)} and
+          {" "}{fmtUsd(capLeft!)} is left today (limit {fmtUsd(health!.daily_cap_usd)}). Raise it in <a href="#settings">Settings</a>, or check fewer URLs.</div></div>}
+        {stats.urls > 100 && !tooMany && <p className="hint">Big batch: Labs lookups take a few seconds each, {live ? "live checks longer, " : ""}so {stats.urls} URLs take a few minutes. Progress is saved as it goes; if the run stops, Resume finishes the rest without paying again for finished URLs.</p>}
       </section>
 
       {batch && running && p && (
@@ -204,7 +221,7 @@ export default function RunPage({ health, markets, marketsError, openId }:
           <div><h2>This check didn't finish</h2><p>{batch.stop_reason}</p></div></div></section>
       )}
 
-      {batch && batch.params && <Results batch={batch} />}
+      {batch && batch.params && <Results batch={batch} onResume={() => void resume()} />}
 
       {!batch && (
         <section className="card">

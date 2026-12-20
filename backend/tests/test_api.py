@@ -21,7 +21,7 @@ def wait(client, bid, timeout=10):
 
 def test_health_and_markets(client):
     h = client.get("/api/health").json()
-    assert h["mock"] is True and h["max_urls"] == 200
+    assert h["mock"] is True and h["max_urls"] == 500
     m = client.get("/api/markets").json()
     au = next(x for x in m if x["iso"] == "AU")
     assert au["location_code"] == 2036 and au["languages"][0]["code"] == "en"
@@ -47,7 +47,7 @@ def test_batch_run_with_live(client):
     for row in ok:
         assert row["top"] == row["keywords"][0]
         assert row["ranked_count"] >= len(row["keywords"]) > 0
-        assert len(row["keywords"]) <= 20
+        assert len(row["keywords"]) <= 10
         vols = [k["volume"] for k in row["keywords"]]
         assert vols == sorted(vols, reverse=True)
         assert row["live"]["status"] in ("ok", "not_found")
@@ -90,16 +90,16 @@ def test_rejects_bad_input(client):
     assert client.post("/api/batches", json={"urls": ["nope nope"], "location_code": 2036,
                                              "language_code": "en"}).status_code == 422
     assert client.post("/api/batches", json={"urls": URLS, "location_code": 1, "language_code": "en"}).status_code == 422
-    many = [f"https://example.com/{i}" for i in range(201)]
+    many = [f"https://example.com/{i}" for i in range(501)]
     r = client.post("/api/batches", json={"urls": many, "location_code": 2036, "language_code": "en"})
-    assert r.status_code == 422 and "200" in r.json()["detail"]
+    assert r.status_code == 422 and "500" in r.json()["detail"]
 
 
 def test_spend_cap_blocks_start(tmp_path):
     s = make_settings(tmp_path, daily_spend_cap_usd=0.05)
     with TestClient(create_app(s)) as c:
         r = c.post("/api/batches", json={"urls": URLS, "location_code": 2036, "language_code": "en", "live": True})
-        assert r.status_code == 402 and "cap" in r.json()["detail"].lower()
+        assert r.status_code == 402 and "limit" in r.json()["detail"].lower()
 
 
 def test_cancel_and_patch_delete(tmp_path):
@@ -110,6 +110,17 @@ def test_cancel_and_patch_delete(tmp_path):
         b = wait(c, bid)
         assert b["status"] == "cancelled"
         assert any(row["status"] == "skipped" for row in b["rows"])
+        assert b["resumable"]["labs"] > 0
+        # Resume runs only the skipped URLs, in the same entry; finished ones keep their result
+        done_before = {row["i"]: row["top"] for row in b["rows"] if row["status"] == "ok"}
+        r = c.post(f"/api/batches/{bid}/resume")
+        assert r.status_code == 200, r.text
+        b2 = wait(c, bid)
+        assert b2["status"] == "done" and b2["runs"] == 2
+        assert all(row["status"] in ("ok", "no_keywords") for row in b2["rows"])
+        assert all(b2["rows"][i]["top"] == top for i, top in done_before.items())
+        assert b2["resumable"] == {"labs": 0, "live": 0, "estimate_usd": 0}
+        assert c.post(f"/api/batches/{bid}/resume").status_code == 409
         assert c.patch(f"/api/batches/{bid}", json={"label": "Demo pages", "pinned": True}).status_code == 200
         assert c.get(f"/api/batches/{bid}").json()["label"] == "Demo pages"
         assert c.delete(f"/api/batches/{bid}").status_code == 200
@@ -168,3 +179,71 @@ def test_no_login_blocks_batch(tmp_path):
         assert r.status_code == 400 and "Settings" in r.json()["detail"]
         m = c.get("/api/markets")
         assert m.status_code == 400 and "Settings" in m.json()["detail"]
+
+
+def test_500_urls_with_live_and_incremental_polling(tmp_path):
+    s = make_settings(tmp_path, mock_delay_s=0.001)
+    urls = [f"https://example.com/section-{i // 50}/page-{i}/" for i in range(500)]
+    with TestClient(create_app(s)) as c:
+        b = c.post("/api/batches", json={"urls": urls, "location_code": 2036, "language_code": "en", "live": True}).json()
+        assert len(b["rows"]) == 500
+        version, rows = b["version"], {r["i"]: r for r in b["rows"]}
+        end = time.time() + 60
+        while time.time() < end:
+            p = c.get(f"/api/batches/{b['id']}", params={"since": version}).json()
+            if p["partial"]:
+                assert all(r["v"] > version for r in p["rows"])
+                rows.update({r["i"]: r for r in p["rows"]})
+                version = p["version"]
+            if p["status"] != "running":
+                break
+            time.sleep(0.05)
+        final = c.get(f"/api/batches/{b['id']}").json()
+        assert final["status"] == "done" and final["progress"]["labs_done"] == 500
+        assert final["progress"]["live_done"] == final["progress"]["live_total"] > 0
+        # rows merged from the incremental polls match the final state
+        p = c.get(f"/api/batches/{b['id']}", params={"since": version}).json()
+        rows.update({r["i"]: r for r in p.get("rows", []) if p.get("partial")})
+        assert {i: r["status"] for i, r in rows.items()} == {r["i"]: r["status"] for r in final["rows"]}
+
+
+def test_interrupted_run_keeps_progress_and_resumes(tmp_path):
+    from app import batch as batch_mod
+    from app.db import Database
+
+    batch_mod.CHECKPOINT_S = 0.05
+    s = make_settings(tmp_path, mock_delay_s=0.05, labs_concurrency=1)
+    with TestClient(create_app(s)) as c:
+        bid = c.post("/api/batches", json={"urls": URLS, "location_code": 2036, "language_code": "en"}).json()["id"]
+        time.sleep(0.4)
+        db = c.app.state.db
+        saved = db.batch_result(bid)
+        assert saved and db.batch_row(bid)["status"] == "running"
+        assert any(r["status"] != "pending" for r in saved["rows"])
+        c.post(f"/api/batches/{bid}/cancel")
+        wait(c, bid)
+    # Simulate the app being stopped mid-run: mark it running again, reopen the database.
+    db = Database(s.database_path)
+    db.update_batch(bid, status="running")
+    db2 = Database(s.database_path)
+    assert db2.batch_row(bid)["status"] == "interrupted"
+    with TestClient(create_app(s)) as c:
+        b = c.get(f"/api/batches/{bid}").json()
+        assert b["status"] == "interrupted" and "Resume" in b["stop_reason"]
+        assert c.post(f"/api/batches/{bid}/resume").status_code == 200
+        b = wait(c, bid)
+        assert b["status"] == "done" and b["resumable"]["labs"] == 0
+    batch_mod.CHECKPOINT_S = 4.0
+
+
+def test_spend_limit_in_settings(tmp_path):
+    s = make_settings(tmp_path, daily_spend_cap_usd=0.05)
+    with TestClient(create_app(s)) as c:
+        assert c.get("/api/health").json()["daily_cap_usd"] == 0.05
+        body = {"urls": URLS, "location_code": 2036, "language_code": "en"}
+        r = c.post("/api/batches", json=body)
+        assert r.status_code == 402 and "Settings" in r.json()["detail"]
+        assert c.put("/api/settings/cap", json={"daily_cap_usd": 25}).json()["daily_cap_usd"] == 25
+        assert c.get("/api/health").json()["daily_cap_usd"] == 25
+        assert c.post("/api/batches", json=body).status_code == 200
+        assert c.put("/api/settings/cap", json={"daily_cap_usd": -1}).status_code == 422

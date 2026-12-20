@@ -153,8 +153,9 @@ class Database:
 
     def finish_batch(self, batch_id: int, status: str, result: dict, ok_count: int, cost: float) -> None:
         blob = gzip.compress(json.dumps(result, separators=(",", ":")).encode(), 6)
+        finished = None if status == "running" else self.now_iso()  # "running" = a checkpoint during the run
         self._exec("UPDATE batches SET status = ?, finished_at = ?, result = ?, ok_count = ?, cost = ? WHERE id = ?",
-                   (status, self.now_iso(), blob, ok_count, cost, batch_id))
+                   (status, finished, blob, ok_count, cost, batch_id))
 
     def update_batch(self, batch_id: int, **fields: Any) -> bool:
         if not fields:
