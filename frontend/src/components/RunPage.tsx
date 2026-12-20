@@ -106,8 +106,8 @@ export default function RunPage({ health, markets, marketsError, openId }:
   return (
     <div className="page">
       {health && !health.mock && !health.credentials_set && (
-        <div className="notice w"><Alert /><div><b>DataForSEO credentials are missing.</b> Add DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD
-          to <code>.env</code> and restart, or set DATAFORSEO_MOCK=true to try the app with sample data.</div></div>
+        <div className="notice w"><Alert /><div><b>Add your DataForSEO login to start.</b> Enter your API login and password
+          in <a href="#settings">Settings</a>. They are saved on this computer only.</div></div>
       )}
       <section className="card hero">
         <p className="eyebrow">URL rankings</p>
@@ -138,7 +138,7 @@ export default function RunPage({ health, markets, marketsError, openId }:
             <div className="row2">
               <div className="field"><label htmlFor="mk">Market</label>
                 <select id="mk" className="sel" value={loc ?? ""} disabled={!markets} onChange={(e) => setLoc(Number(e.target.value))}>
-                  {!markets && <option>{marketsError ? "Couldn't load markets" : "Loading…"}</option>}
+                  {!markets && <option>{health?.credentials_set === false ? "Add your login in Settings" : marketsError ? "Couldn't load markets" : "Loading…"}</option>}
                   {markets?.map((m) => <option key={m.location_code} value={m.location_code}>{flag(m.iso)} {m.name}</option>)}
                 </select></div>
               <div className="field"><label htmlFor="lg">Language</label>
@@ -162,7 +162,7 @@ export default function RunPage({ health, markets, marketsError, openId }:
             </div>
           </div>
         </div>
-        {marketsError && <div className="fielderr on">Couldn't load markets from DataForSEO: {marketsError}</div>}
+        {marketsError && health?.credentials_set !== false && <div className="fielderr on">Couldn't load markets from DataForSEO: {marketsError}</div>}
         <div className="runbar">
           <span className="cost">
             Est. cost <b title="The most this run can cost, from the price settings in .env. The real cost is read from each API answer.">

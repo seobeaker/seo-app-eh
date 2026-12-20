@@ -2,7 +2,9 @@
 services:
   backend:
     build: ./backend
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false   # optional: the DataForSEO login can be entered in the app (Settings)
     environment:
       DATABASE_PATH: /data/app.db   # API cache, spend log and past checks; kept in ./data
     volumes:

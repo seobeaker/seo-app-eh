@@ -114,6 +114,8 @@ _PAGE_FOR_KEYWORD: dict[tuple[str, int], tuple[str, int]] = {}
 
 def respond(endpoint: str, body: list | None) -> dict:
     t = (body or [{}])[0] or {}
+    if endpoint == "appendix/user_data":
+        return _ok([{"login": "sample@example.com", "money": {"balance": 48.2}}], 0)
     if endpoint == "dataforseo_labs/locations_and_languages":
         return _ok([{"location_code": c, "location_name": n, "country_iso_code": iso, "location_type": "Country",
                      "available_languages": [{"available_sources": ["google", "bing"], "language_name": ln,

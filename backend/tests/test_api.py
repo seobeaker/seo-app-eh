@@ -114,3 +114,57 @@ def test_cancel_and_patch_delete(tmp_path):
         assert c.get(f"/api/batches/{bid}").json()["label"] == "Demo pages"
         assert c.delete(f"/api/batches/{bid}").status_code == 200
         assert c.get(f"/api/batches/{bid}").status_code == 404
+
+
+def test_settings_save_test_clear(client):
+    st = client.get("/api/settings").json()
+    assert st == {"login": "", "password_set": False, "source": "none", "mock": True}
+    assert client.put("/api/settings", json={"login": "me@example.com"}).status_code == 400  # password needed first time
+    st = client.put("/api/settings", json={"login": "me@example.com", "password": "secret123"}).json()
+    assert st["source"] == "app" and st["password_set"] and st["login"] == "me@example.com"
+    assert "secret123" not in client.get("/api/settings").text
+    assert client.get("/api/health").json()["credentials_set"] is True
+    # keep the saved password when the box is left empty
+    assert client.put("/api/settings", json={"login": "me2@example.com"}).json()["login"] == "me2@example.com"
+    t = client.post("/api/settings/test", json={}).json()
+    assert t["ok"] and t["balance_usd"] == 48.2
+    assert client.delete("/api/settings").json()["source"] == "none"
+
+
+def test_saved_login_is_used_and_env_is_fallback(tmp_path):
+    import httpx
+
+    from app.config import Settings
+    from app.creds import CredentialStore
+    from app.dataforseo import DataForSEOClient
+    from app.db import Database
+
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.headers.get("authorization"))
+        return httpx.Response(200, json={"status_code": 20000, "cost": 0, "tasks": [
+            {"status_code": 20000, "result": [{"login": "x", "money": {"balance": 1}}]}]})
+
+    s = Settings(_env_file=None, dataforseo_mock=False, dataforseo_login="env@x.com", dataforseo_password="envpw",
+                 database_path=str(tmp_path / "c.db"))
+    db = Database(s.database_path)
+    creds = CredentialStore(s, db)
+    c = DataForSEOClient(s, db, get_auth=creds.auth, http=httpx.AsyncClient(
+        base_url="https://api.test/v3", transport=httpx.MockTransport(handler)))
+    import asyncio
+    asyncio.run(c.call("appendix/user_data", None, method="GET", ttl_days=0))
+    creds.save("app@x.com", "apppw")
+    asyncio.run(c.call("appendix/user_data", None, method="GET", ttl_days=0))
+    assert creds.status()["source"] == "app"
+    assert seen[0] == httpx.BasicAuth("env@x.com", "envpw")._auth_header
+    assert seen[1] == httpx.BasicAuth("app@x.com", "apppw")._auth_header
+
+
+def test_no_login_blocks_batch(tmp_path):
+    s = make_settings(tmp_path, dataforseo_mock=False)
+    with TestClient(create_app(s)) as c:
+        r = c.post("/api/batches", json={"urls": URLS[:2], "location_code": 2036, "language_code": "en"})
+        assert r.status_code == 400 and "Settings" in r.json()["detail"]
+        m = c.get("/api/markets")
+        assert m.status_code == 400 and "Settings" in m.json()["detail"]

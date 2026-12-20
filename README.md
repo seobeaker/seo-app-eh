@@ -42,16 +42,27 @@ URL and keyword, every keyword fetched.
 call, pin, rename or delete. Opening a batch also fills the form with its URLs and settings, so pressing Check runs it
 fresh as a new entry.
 
-## 1. Set up your credentials
+## 1. Run with Docker (Mac or anywhere)
+
+Needs Docker Desktop.
 
 ```bash
-cp .env.example .env
+git clone https://github.com/seobeaker/seo-app-eh.git
+cd seo-app-eh
+docker compose up -d --build
 ```
 
-Put your DataForSEO **API** login and password in `.env` (https://app.dataforseo.com/api-access). To click around
-first without spending anything, set `DATAFORSEO_MOCK=true` (a yellow "Mock data" badge shows in the header).
+Open http://localhost:8085, click the **gear icon** (Settings) on the left, paste your DataForSEO **API** login and
+password (from https://app.dataforseo.com/api-access), press **Test connection**, then **Save**. They're saved only in
+`./data/app.db` on your computer (git ignores it), and the page never receives the password back.
 
-## 2a. Run locally (two terminals)
+A `.env` file is optional: copy `.env.example` to `.env` only to change defaults (spend cap, concurrency, prices), or
+to put the login there instead. A login saved in the app wins over `.env`. To try the app with sample data and no cost,
+set `DATAFORSEO_MOCK=true` in `.env`.
+
+Stop it with `docker compose down`. Data (past checks, cache, saved login) is kept in `./data`.
+
+## 2. Run without Docker (two terminals, for development)
 
 Needs Python 3.11+ and Node 20+.
 
@@ -68,15 +79,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5178.
-
-## 2b. Run with Docker
-
-```bash
-docker compose up -d --build
-```
-
-Open http://localhost:8085. Data is kept in `./data/app.db`.
+Open http://localhost:5178 and add your login in Settings.
 
 ## Tests
 
