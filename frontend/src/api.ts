@@ -24,7 +24,8 @@ export const api = {
   health: () => req<Health>("/api/health"),
   markets: () => req<Market[]>("/api/markets"),
   start: (body: StartBatch) => req<Batch>("/api/batches", { method: "POST", body: JSON.stringify(body) }),
-  batch: (id: number) => req<Batch>(`/api/batches/${id}`),
+  batch: (id: number, since?: number) => req<Batch>(`/api/batches/${id}${since != null ? `?since=${since}` : ""}`),
+  resume: (id: number) => req<Batch>(`/api/batches/${id}/resume`, { method: "POST" }),
   keywords: (id: number, i: number) => req<Keyword[]>(`/api/batches/${id}/urls/${i}/keywords`),
   cancel: (id: number) => req<{ ok: boolean }>(`/api/batches/${id}/cancel`, { method: "POST" }),
   list: (q: string) => req<BatchListRow[]>(`/api/batches?${new URLSearchParams(q ? { q } : {})}`),
@@ -35,6 +36,8 @@ export const api = {
   saveSettings: (login: string, password: string) =>
     req<CredStatus>("/api/settings", { method: "PUT", body: JSON.stringify({ login, password }) }),
   clearSettings: () => req<CredStatus>("/api/settings", { method: "DELETE" }),
+  saveCap: (daily_cap_usd: number) =>
+    req<{ daily_cap_usd: number; spent_today_usd: number }>("/api/settings/cap", { method: "PUT", body: JSON.stringify({ daily_cap_usd }) }),
   testSettings: (login: string, password: string) =>
     req<{ ok: boolean; login: string; balance_usd: number | null; mock: boolean }>("/api/settings/test",
       { method: "POST", body: JSON.stringify({ login, password }) }),

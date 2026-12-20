@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Batch, Row } from "../types";
-import { estimate, inputStats, looksLikeUrl, parseDelimited, pathOf, summarise, summaryCsv, urlKey, urlsFromFile } from "./lib";
+import { estimate, mergeBatch, inputStats, looksLikeUrl, parseDelimited, pathOf, summarise, summaryCsv, urlKey, urlsFromFile } from "./lib";
 
 describe("url input", () => {
   it("recognises URLs", () => {
@@ -80,5 +80,19 @@ describe("results", () => {
   it("shows the path", () => {
     expect(pathOf("https://e.com/a/b/")).toBe("/a/b/");
     expect(pathOf("https://e.com")).toBe("/");
+  });
+});
+
+describe("polling", () => {
+  it("merges changed rows only", () => {
+    const prev = { id: 1, rows: [rows[0], rows[1]], status: "running", version: 2 } as unknown as Batch;
+    const changed = { ...rows[1], status: "error", error: "x" } as Row;
+    const next = { id: 1, rows: [changed], status: "running", version: 3, partial: true } as unknown as Batch;
+    const m = mergeBatch(prev, next);
+    expect(m.rows).toHaveLength(2);
+    expect(m.rows[0]).toBe(rows[0]);
+    expect(m.rows[1].status).toBe("error");
+    expect(m.version).toBe(3);
+    expect(mergeBatch(prev, { ...next, partial: false }).rows).toHaveLength(1);
   });
 });

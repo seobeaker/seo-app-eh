@@ -75,8 +75,8 @@ export default function App() {
           </div>
         </header>
         {route.view === "history" && <HistoryPage />}
-        {route.view === "settings" && <SettingsPage creds={creds} onChange={(c) => { setCreds(c); if (c.password_set && !markets) load(); else api.health().then(setHealth).catch(() => undefined); }} />}
-        {route.view === "run" && <RunPage health={health} markets={markets} marketsError={marketsError} openId={route.id} />}
+        {route.view === "settings" && <SettingsPage creds={creds} health={health} onCap={() => api.health().then(setHealth).catch(() => undefined)} onChange={(c) => { setCreds(c); if (c.password_set && !markets) load(); else api.health().then(setHealth).catch(() => undefined); }} />}
+        {route.view === "run" && <RunPage onRefresh={() => api.health().then(setHealth).catch(() => undefined)} health={health} markets={markets} marketsError={marketsError} openId={route.id} />}
       </div>
     </>
   );

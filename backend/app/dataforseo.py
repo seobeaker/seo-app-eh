@@ -56,12 +56,20 @@ class DataForSEOClient:
 
     def check_budget(self, estimate: float) -> None:
         spent = self.db.spend_today()
-        cap = self.s.daily_spend_cap_usd
+        cap = self.cap()
         if cap > 0 and spent + estimate > cap:
             raise SpendCapExceeded(
-                f"Daily spend cap reached: spent ${spent:.4f} today, this request is estimated at "
-                f"${estimate:.4f}, cap is ${cap:.2f}. Raise DAILY_SPEND_CAP_USD in .env or wait until tomorrow (UTC)."
+                f"That would pass your daily spending limit: spent ${spent:.2f} today, this is estimated at up to "
+                f"${estimate:.2f}, the limit is ${cap:.2f}. Raise the limit in Settings, or wait until tomorrow (UTC)."
             )
+
+    def cap(self) -> float:
+        """Daily spend cap in USD (0 = none): the one saved in Settings, else DAILY_SPEND_CAP_USD."""
+        saved = self.db.meta_get("daily_cap_usd")
+        try:
+            return float(saved) if saved is not None else self.s.daily_spend_cap_usd
+        except ValueError:
+            return self.s.daily_spend_cap_usd
 
     async def _request(self, method: str, endpoint: str, body: Any | None, auth: Auth) -> dict:
         if self.mock:

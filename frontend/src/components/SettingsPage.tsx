@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { CredStatus } from "../types";
+import type { CredStatus, Health } from "../types";
 import { Alert, Check, Info, Lock } from "./Icons";
 
 type Msg = { kind: "ok" | "err"; text: string } | null;
 
-export default function SettingsPage({ creds, onChange }: { creds: CredStatus | null; onChange: (c: CredStatus) => void }) {
+export default function SettingsPage({ creds, onChange, health, onCap }: { creds: CredStatus | null; onChange: (c: CredStatus) => void; health: Health | null; onCap: () => void }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -74,8 +74,38 @@ export default function SettingsPage({ creds, onChange }: { creds: CredStatus | 
             <li><b>3.</b><span>Paste them here, press <b>Test connection</b>, then <b>Save</b>.</span></li>
           </ul>
           <div className="note" style={{ marginTop: 20 }}>Test connection is free. Each URL costs one Labs Ranked Keywords lookup (a few cents at most), plus one live Google search when Verify live rank is on. The estimate shows before every run.</div>
+          <SpendLimit health={health} onSaved={onCap} />
         </div>
       </section>
     </div>
+  );
+}
+
+function SpendLimit({ health, onSaved }: { health: Health | null; onSaved: () => void }) {
+  const [val, setVal] = useState("");
+  const [msg, setMsg] = useState<Msg>(null);
+  useEffect(() => { if (health) setVal(String(health.daily_cap_usd)); }, [health?.daily_cap_usd]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = Number(val);
+  const save = async () => {
+    setMsg(null);
+    try {
+      const r = await api.saveCap(n);
+      setMsg({ kind: "ok", text: r.daily_cap_usd ? `Saved. Up to $${r.daily_cap_usd.toFixed(2)} a day.` : "Saved. No daily limit." });
+      onSaved();
+    } catch (e) { setMsg({ kind: "err", text: (e as Error).message }); }
+  };
+  return (
+    <form className="spend" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <h3>Daily spending limit</h3>
+      <p className="mini">A run won't start if its estimate would take today's DataForSEO spend past this. 0 means no limit.
+        {health && <> Spent today: <b>${health.spent_today_usd.toFixed(2)}</b>.</>}</p>
+      <div className="row">
+        <div className="pw" style={{ flex: 1 }}><input className="in" id="cap" inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} aria-label="Daily spending limit in US dollars" style={{ paddingLeft: 26 }} />
+          <span className="cur">$</span></div>
+        <button className="ghost" type="submit" style={{ height: 46 }} disabled={!val.trim() || !Number.isFinite(n) || n < 0}>Save limit</button>
+      </div>
+      <p className="mini">A 500-URL batch is estimated at up to about $15 without live checks and $25 with them. The real cost is usually lower.</p>
+      {msg && <div className={`alert ${msg.kind}`}>{msg.kind === "ok" ? <Check /> : <Alert />}<div>{msg.text}</div></div>}
+    </form>
   );
 }
