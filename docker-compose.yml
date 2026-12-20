@@ -1,0 +1,17 @@
+# Local: docker compose up -d --build  ->  http://localhost:8085
+services:
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/app.db   # API cache, spend log and past checks; kept in ./data
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:8085:80"
+    restart: unless-stopped
