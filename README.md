@@ -102,3 +102,6 @@ cd frontend && npm test
 - Labs treats a target as a single page only when it starts with `https://`, so `http://` URLs are sent as `https://`.
 - Mock mode: about one URL in six returns no keywords, and a URL containing `error-test` returns an API error, so
   those states can be seen.
+- Batch limit stuck at 200? An older `.env` (copied from the first version's `.env.example`) has
+  `MAX_URLS_PER_BATCH=200`, which overrides the built-in 500. Change it to 500 or delete the line, then run
+  `docker compose up -d --build` again. The page notes "(from .env)" next to the limit when `.env` sets it.

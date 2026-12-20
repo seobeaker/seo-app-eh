@@ -247,3 +247,17 @@ def test_spend_limit_in_settings(tmp_path):
         assert c.get("/api/health").json()["daily_cap_usd"] == 25
         assert c.post("/api/batches", json=body).status_code == 200
         assert c.put("/api/settings/cap", json={"daily_cap_usd": -1}).status_code == 422
+
+
+def test_limit_from_env_is_explained(tmp_path):
+    s = make_settings(tmp_path, max_urls_per_batch=200)
+    with TestClient(create_app(s)) as c:
+        h = c.get("/api/health").json()
+        assert h["max_urls"] == 200 and h["max_urls_from_env"] is True
+        r = c.post("/api/batches", json={"urls": [f"https://example.com/{i}" for i in range(201)],
+                                         "location_code": 2036, "language_code": "en"})
+        assert r.status_code == 422 and "MAX_URLS_PER_BATCH" in r.json()["detail"]
+
+
+def test_default_limit_not_from_env(client):
+    assert client.get("/api/health").json()["max_urls_from_env"] is False

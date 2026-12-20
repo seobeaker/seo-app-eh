@@ -90,6 +90,8 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
             "default_country_iso": settings.default_country_iso,
             "default_language_code": settings.default_language_code,
             "max_urls": settings.max_urls_per_batch,
+            # Set when MAX_URLS_PER_BATCH (e.g. in an older .env) changes the built-in limit, so the page can say so.
+            "max_urls_from_env": "max_urls_per_batch" in settings.model_fields_set,
             "keywords_limit": settings.ranked_keywords_limit,
             "serp_depth": settings.serp_depth,
             "serp_device": settings.serp_device,
@@ -153,7 +155,9 @@ def create_app(settings: Settings | None = None, client: DataForSEOClient | None
         try:
             entries, dupes = prepare(body.urls, settings.max_urls_per_batch)
         except ValueError as e:
-            raise HTTPException(422, str(e)) from e
+            hint = (" The limit comes from MAX_URLS_PER_BATCH in your .env file: change it there (or delete the line)"
+                    " and restart the app." if "max_urls_per_batch" in settings.model_fields_set else "")
+            raise HTTPException(422, str(e) + hint) from e
         valid = sum(1 for e in entries if "url" in e)
         if not valid:
             raise HTTPException(422, "None of the lines is a usable page URL. Check the list and try again.")
