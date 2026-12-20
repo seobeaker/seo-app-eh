@@ -134,11 +134,12 @@ export default function RunPage({ health, markets, marketsError, openId, onRefre
               placeholder={"https://example.com/page-one/\nhttps://example.com/page-two/"}
               onChange={(e) => { setText(e.target.value); setFileNote(""); }} />
             <div className="mini" style={{ marginTop: 6 }}>
-              {stats.urls.toLocaleString()} URL{stats.urls === 1 ? "" : "s"} · one per line · up to {max} per batch
+              {stats.urls.toLocaleString()} URL{stats.urls === 1 ? "" : "s"} · one per line · up to {max} per batch{health?.max_urls_from_env && <span title="Set by MAX_URLS_PER_BATCH in your .env file"> (from .env)</span>}
               {stats.dupes > 0 && <> · {stats.dupes} duplicate{stats.dupes === 1 ? "" : "s"} will be removed</>}
               {stats.invalid.length > 0 && <span className="warnline"> · {stats.invalid.length} line{stats.invalid.length === 1 ? " doesn't" : "s don't"} look like a URL and will be listed as invalid</span>}
             </div>
-            {tooMany && <div className="fielderr on">That's {stats.urls} URLs. The limit is {max} per batch, so split the list.</div>}
+            {tooMany && <div className="fielderr on">That's {stats.urls} URLs. The limit is {max} per batch, so split the list.
+              {health?.max_urls_from_env && <> This limit is set by <code>MAX_URLS_PER_BATCH={max}</code> in your <code>.env</code> file. Change it to 500 (or delete the line) and restart the app.</>}</div>}
             <label className={`drop${over ? " over" : ""}`} style={{ marginTop: 10 }}
               onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
               onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) void readFile(f); }}>

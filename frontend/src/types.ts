@@ -6,6 +6,7 @@ export interface Health {
   default_country_iso: string;
   default_language_code: string;
   max_urls: number;
+  max_urls_from_env?: boolean;
   keywords_limit: number;
   serp_depth: number;
   serp_device: string;
